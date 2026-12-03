@@ -1,147 +1,152 @@
-document.addEventListener('DOMContentLoaded', function () {
-  function enc(s){ return encodeURIComponent(s || ''); }
+(() => {
+	'use strict';
 
-  function getData(root){
-    var subject = root.getAttribute('data-email-subject') || document.title;
-    var url     = root.getAttribute('data-email-body') || location.href;
+	const messages = window.acpeMessages;
+	let openDisclosure = null;
+	let printExclusions = [];
 
-    var body =
-      "This message was sent from Apostles-Creed.org for you to review:\n\n" +
-      subject + ",\n\n" +
-      url;
+	function closeDisclosure(restoreFocus = false) {
+		if (!openDisclosure) return;
 
-    return { subject: subject, body: body, url: url };
-  }
+		const { button, panel } = openDisclosure;
+		openDisclosure = null;
+		button.setAttribute('aria-expanded', 'false');
+		if (restoreFocus) button.focus();
+		panel.hidden = true;
+		panel.querySelector('.acpe-copy-field').hidden = true;
+	}
 
-  function buildLinks(root){
-    var menu = root.querySelector('.acpe-menu');
-    if (!menu) return;
+	function toggleDisclosure(button) {
+		const wasOpen = openDisclosure?.button === button;
+		closeDisclosure();
+		if (wasOpen) return;
 
-    var d = getData(root);
+		const panel = document.getElementById(button.getAttribute('aria-controls'));
+		if (!panel) return;
 
-    var gmail   = "https://mail.google.com/mail/?view=cm&fs=1&tf=1&su=" + enc(d.subject) + "&body=" + enc(d.body);
-    var yahoo   = "https://compose.mail.yahoo.com/?subj=" + enc(d.subject) + "&body=" + enc(d.body);
-    var outlook = "https://outlook.live.com/mail/0/deeplink/compose?subject=" + enc(d.subject) + "&body=" + enc(d.body);
-    var aol     = "https://mail.aol.com/webmail-std/en-us/composemessage?subject=" + enc(d.subject) + "&body=" + enc(d.body);
+		panel.hidden = false;
+		button.setAttribute('aria-expanded', 'true');
+		openDisclosure = { button, panel };
+	}
 
-    function setHref(sel, href){
-      var a = root.querySelector(sel);
-      if (a) a.href = href;
-    }
+	async function copyLink(button) {
+		const toolbar = button.closest('.acpe-toolbar');
+		const url = toolbar.dataset.acpeUrl || window.location.href;
+		const status = toolbar.querySelector('.acpe-status');
+		status.textContent = '';
 
-    setHref('.acpe-gmail', gmail);
-    setHref('.acpe-yahoo', yahoo);
-    setHref('.acpe-outlook', outlook);
-    setHref('.acpe-aol', aol);
+		try {
+			await navigator.clipboard.writeText(url);
+			status.textContent = messages.copied;
+		} catch {
+			const panel = button.closest('.acpe-menu');
+			if (panel.hidden) return;
 
-    var mailto = root.querySelector('.acpe-mailto');
-    if (mailto) mailto.href = "mailto:?subject=" + enc(d.subject) + "&body=" + enc(d.body);
+			const field = panel.querySelector('.acpe-copy-field');
+			field.value = url;
+			field.hidden = false;
+			field.focus();
+			field.select();
+			status.textContent = messages.manualCopy;
+		}
+	}
 
-    var copy = root.querySelector('.acpe-copy');
-    if (copy) {
-      copy.onclick = function(e){
-        e.preventDefault();
+	function moveArchiveToolbar() {
+		const holder = document.getElementById('acpe-archive-toolbar-holder');
+		if (!holder) return;
 
-        var labelEl = copy.querySelector('.acpe-label');
-        var prev = labelEl ? labelEl.textContent : copy.textContent;
+		const toolbar = holder.querySelector('.acpe-toolbar');
+		if (!toolbar) return;
 
-        function setTemp(text){
-          if (labelEl) labelEl.textContent = text;
-          else copy.textContent = text;
-          setTimeout(function(){
-            if (labelEl) labelEl.textContent = prev;
-            else copy.textContent = prev;
-          }, 1200);
-        }
+		const afterHeader = document.querySelector('.bu-term-after-header');
+		const header = document.querySelector('.bu-term-header');
+		const main = document.querySelector('main, [role="main"], #main, #content');
 
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(d.url).then(function(){
-            setTemp("Copied");
-          }).catch(function(){
-            prompt('Copy this link:', d.url);
-          });
-        } else {
-          prompt('Copy this link:', d.url);
-        }
-      };
-    }
-  }
+		if (afterHeader) {
+			afterHeader.append(toolbar);
+		} else if (header) {
+			header.after(toolbar);
+		} else if (main) {
+			main.prepend(toolbar);
+		} else {
+			holder.replaceWith(toolbar);
+			return;
+		}
 
-  function closeAll(exceptRoot){
-    var toolbars = document.querySelectorAll('.acpe-toolbar');
-    for (var i=0; i<toolbars.length; i++){
-      var root = toolbars[i];
-      if (exceptRoot && root === exceptRoot) continue;
-      var menu = root.querySelector('.acpe-menu');
-      var toggle = root.querySelector('.acpe-email-toggle');
-      if (menu) menu.hidden = true;
-      if (toggle) toggle.setAttribute('aria-expanded','false');
-    }
-  }
+		holder.remove();
+	}
 
-  // ===== Init toolbars =====
-  var roots = document.querySelectorAll('.acpe-toolbar[data-acpe="1"]');
-  for (var r=0; r<roots.length; r++){
-    (function(root){
-      var printBtn = root.querySelector('.acpe-print');
-      var toggle = root.querySelector('.acpe-email-toggle');
-      var menu = root.querySelector('.acpe-menu');
+	function clearPrintExclusions() {
+		for (const element of printExclusions) {
+			element.classList.remove('acpe-print-exclude');
+		}
+		printExclusions = [];
+	}
 
-      if (printBtn) {
-        printBtn.addEventListener('click', function(e){
-          e.preventDefault();
-          window.print();
-        });
-      }
+	function printCurrentPage(button) {
+		clearPrintExclusions();
 
-      if (toggle && menu) {
-        buildLinks(root);
+		const main = button.closest('main, [role="main"], #main, #content')
+			|| document.querySelector('main, [role="main"], #main, #content');
 
-        toggle.addEventListener('click', function(e){
-          e.preventDefault();
-          var isOpen = !menu.hidden;
-          closeAll(root);
-          buildLinks(root);
-          menu.hidden = isOpen;
-          toggle.setAttribute('aria-expanded', String(!menu.hidden));
-        });
-      }
-    })(roots[r]);
-  }
+		for (let ancestor = main; ancestor && ancestor !== document.body; ancestor = ancestor.parentElement) {
+			for (const sibling of ancestor.parentElement.children) {
+				if (sibling !== ancestor && !sibling.classList.contains('acpe-print-exclude')) {
+					sibling.classList.add('acpe-print-exclude');
+					printExclusions.push(sibling);
+				}
+			}
+		}
 
-  // ===== Move archive toolbar from hidden footer holder into the term header area =====
-  (function(){
-    var holder = document.getElementById('acpe-archive-toolbar-holder');
-    if (!holder) return;
+		window.print();
+	}
 
-    var tb = holder.querySelector('.acpe-toolbar');
-    if (!tb) return;
+	function init() {
+		document.querySelectorAll('[data-acpe-print-document]').forEach(button => {
+			button.hidden = false;
+			button.addEventListener('click', () => window.print());
+		});
 
-    var target =
-      document.querySelector('.bu-term-after-header') ||
-      document.querySelector('.bu-term-header') ||
-      document.querySelector('#main') ||
-      document.querySelector('#content');
+		moveArchiveToolbar();
+		window.addEventListener('afterprint', clearPrintExclusions);
 
-    if (target) {
-      if (target.classList.contains('bu-term-after-header')) {
-        target.appendChild(tb);
-      } else if (target.classList.contains('bu-term-header')) {
-        target.parentNode.insertBefore(tb, target.nextSibling);
-      } else {
-        target.insertBefore(tb, target.firstChild);
-      }
-      holder.parentNode.removeChild(holder);
-    }
-  })();
+		document.addEventListener('click', event => {
+			const target = event.target;
+			if (openDisclosure && !openDisclosure.button.parentElement.contains(target)) {
+				closeDisclosure();
+			}
 
-  // Close on outside click / Escape
-  document.addEventListener('click', function(e){
-    var root = e.target.closest && e.target.closest('.acpe-toolbar');
-    if (!root) closeAll();
-  });
+			const button = target.closest('button');
+			if (!button?.closest('.acpe-toolbar[data-acpe]')) return;
 
-  document.addEventListener('keydown', function(e){
-    if (e.key === 'Escape') closeAll();
-  });
-});
+			if (button.classList.contains('acpe-email-toggle')) {
+				toggleDisclosure(button);
+			} else if (button.classList.contains('acpe-copy')) {
+				copyLink(button);
+			} else if (button.classList.contains('acpe-print-current')) {
+				printCurrentPage(button);
+			}
+		});
+
+		document.addEventListener('focusout', event => {
+			if (openDisclosure && event.relatedTarget
+				&& !openDisclosure.button.parentElement.contains(event.relatedTarget)) {
+				closeDisclosure();
+			}
+		});
+
+		document.addEventListener('keydown', event => {
+			if (event.key === 'Escape' && openDisclosure
+				&& openDisclosure.button.parentElement.contains(event.target)) {
+				event.preventDefault();
+				closeDisclosure(true);
+			}
+		});
+	}
+
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', init, { once: true });
+	} else {
+		init();
+	}
+})();

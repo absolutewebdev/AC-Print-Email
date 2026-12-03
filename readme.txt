@@ -3,8 +3,8 @@ Contributors: absolutewebdev
 Tags: print, email, sharing, accessibility, privacy
 Requires at least: 6.0
 Requires PHP: 7.4
-Tested up to: 6.9
-Stable tag: 1.2.4
+Tested up to: 7.2
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -34,7 +34,7 @@ AC Print + Email is built around people.
 This plugin follows a few simple principles:
 
 * **Use tools users already trust**  
-  Printing uses the browser’s native print dialog. Email opens in the user’s own mail provider or mail app.
+  Print / Save as PDF opens a clean article view. Use its print button to choose a printer or save a PDF where your browser offers that option. Email opens in the visitor’s own mail provider or app.
 
 * **Avoid third-party services**  
   No URL shorteners, redirect chains, or external dashboards.
@@ -52,8 +52,9 @@ This approach mirrors how the early web worked: direct, understandable, and user
 
 == Features ==
 
-* Print using the browser’s native print dialog
-* Clean print stylesheet (removes navigation, widgets, and UI chrome)
+* Clean article view for printing or saving as PDF through the browser
+* HTML and UTF-8 plain-text downloads for public, non-password-protected posts and pages
+* Current-listing printing on category and tag archives
 * Email options:
   - Gmail
   - Yahoo Mail
@@ -63,7 +64,7 @@ This approach mirrors how the early web worked: direct, understandable, and user
   - Copy link fallback
 * Fully accessible:
   - Keyboard navigation
-  - ARIA roles and states
+  - Accessible names, disclosure state, and copy status
   - Screen-reader friendly feedback
 * Display modes:
   - Icons + labels
@@ -112,12 +113,14 @@ Accessibility is treated as a first-class feature.
 The toolbar supports:
 * Full keyboard navigation
 * Proper focus management
-* ARIA-expanded and ARIA-live announcements
+* Accessible labels in Icons Only mode, visible focus, and clipboard announcements
 * Screen-reader friendly labels and feedback
 
 == Usage ==
 
 The toolbar can be automatically injected into content, or placed manually using a shortcode: [ac_print_email]
+
+Open Print / Save as PDF from a public article to print or download it. The HTML download preserves text structure and links. Images linked to the original site may require an internet connection. Interactive embeds and controls are omitted from the article view. Browser-generated PDF accessibility depends on the browser and its output.
 
 
 == Screenshots ==
@@ -129,6 +132,13 @@ The toolbar can be automatically injected into content, or placed manually using
 5. Plugin settings page live preview and shortcode
 
 == Changelog ==
+
+= 1.3.0 =
+
+* Added an article-only print view with browser PDF saving and HTML or plain-text downloads.
+* Improved keyboard navigation, icon-only labels, focus visibility, and clipboard feedback.
+* Updated email drafts to use the current site name and made the toolbar settings preview live.
+* Scoped print styles to plugin actions and removed global Bootstrap-style print overrides.
 
 = 1.2.4 =
 * Compatibility: Updated class prefix to be plugin-specific (ACPE_) and added safe class guard to satisfy WordPress naming conventions.

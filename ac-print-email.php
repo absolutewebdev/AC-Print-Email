@@ -7,7 +7,9 @@
  * Plugin Name: AC Print + Email
  * Plugin URI:  https://absolutewebdev.com/
  * Description: Adds a clean Print link and a Craigslist-style Email dropdown (webmail + mailto + copy link) for posts/pages + archives. No tracking, no external services.
- * Version:     1.2.4
+ * Version:     1.3.0
+ * Requires at least: 6.0
+ * Requires PHP: 7.4
  * Author:      James Richardson
  * License:     GPLv2 or later
  * Text Domain: ac-print-email
@@ -22,7 +24,7 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 	
 	class ACPE_Print_Email_Plugin {
 		
-		private $acpe_rendered = false;
+		private $rendering_document = false;
 		// SVG's for mail client companies
 		private $svg_cache = [];
 		private $provider_icons = ['gmail','yahoo','outlook','aol','mailto','copy'];
@@ -38,9 +40,7 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 	
 		/* ==========================================================
 		   1) Frontend assets
-		   - CSS always
-		   - Core JS always
-		   - A11y JS depends on core (loads after)
+		   - Toolbar styles and interactions
 		   ========================================================== */
 		add_action('wp_enqueue_scripts', [$this, 'enqueue_assets'], 20);
 	
@@ -60,6 +60,8 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		}
 	
 		add_shortcode('ac_print_email', [$this, 'shortcode']);
+		add_filter('query_vars', [$this, 'register_document_query_var']);
+		add_action('template_redirect', [$this, 'serve_document'], 99);
 	
 		// Archive toolbar is output in the footer in a hidden holder, then relocated by JS.
 		//add_action('wp_footer', [$this, 'taxonomy_toolbar_footer_holder'], 20);
@@ -87,40 +89,33 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 	
 	  }
 	   
-		public function yoast_strip_acpe( $text ) {
-		  if ( ! is_string($text) || $text === '' ) return $text;
-		
-		  // Remove the toolbar “word salad” Yoast sometimes picks up
-		  $bad = [
-			'Print | Email ▾',
-			'Print | Email',
-			'Print',
-			'Email ▾',
-			'Email',
-			'Gmail',
-			'Yahoo Mail',
-			'Outlook / Hotmail',
-			'AOL Mail',
-			'Default mail app',
-			'Copy link',
-			'|',
-			'▾',
+		public function yoast_strip_acpe($text) {
+		  if (!is_string($text) || '' === $text) return $text;
+
+		  $print_labels = [
+			__('Print / Save as PDF', 'ac-print-email'),
+			__('Print this page', 'ac-print-email'),
+			__('Print listing', 'ac-print-email'),
+			'Print |',
 		  ];
-		
-		  // Remove those tokens only when they appear as a leading block
-		  // (keeps you from accidentally deleting real content later in the text)
+		  $email = preg_quote(__('Email', 'ac-print-email'), '~');
 		  $clean = trim($text);
-		
-		  // If it starts with the toolbar, strip the toolbar words out
-		  if ( preg_match('/^\s*(Print\s*\|\s*Email|Print)\b/i', $clean) ) {
-			$clean = str_replace($bad, ' ', $clean);
-			$clean = trim(preg_replace('/\s{2,}/', ' ', $clean));
+		  foreach ($print_labels as $print) {
+			$prefix = '~^' . preg_quote($print, '~') . '\s*' . $email . '\s*(?:▾|&#9662;)\s*~u';
+			if (!preg_match($prefix, $clean, $match)) continue;
+
+			$clean = substr($clean, strlen($match[0]));
+			$enabled = (array) $this->opt('acpe_providers');
+			foreach ($this->provider_labels() as $provider => $label) {
+			  if (in_array($provider, $enabled, true)) {
+				$clean = preg_replace('~^' . preg_quote($label, '~') . '(?:\s+|$)~u', '', $clean);
+			  }
+			}
+			return trim($clean);
 		  }
-		
-		  return $clean;
+		  return $text;
 		}
-	
-	
+
 		/* ==========================================================
 		SVG output sanitization
 		- We output inline SVG markup for icons.
@@ -172,9 +167,24 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 			  'role' => true,
 			  'aria-label' => true,
 			  'data-acpe' => true,
-			  'data-email-subject' => true,
-			  'data-email-body' => true,
 			  'data-acpe-url' => true,
+			  'data-acpe-provider' => true,
+			  'aria-live' => true,
+			  'aria-atomic' => true,
+			],
+			'button' => [
+			  'class' => true,
+			  'type' => true,
+			  'aria-label' => true,
+			  'aria-expanded' => true,
+			  'aria-controls' => true,
+			],
+			'input' => [
+			  'class' => true,
+			  'type' => true,
+			  'readonly' => true,
+			  'hidden' => true,
+			  'aria-label' => true,
 			],
 			'a'    => [
 			  'href' => true,
@@ -183,8 +193,6 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 			  'rel' => true,
 			  'role' => true,
 			  'aria-label' => true,
-			  'aria-haspopup' => true,
-			  'aria-expanded' => true,
 			],
 			'span' => [
 			  'class' => true,
@@ -282,7 +290,6 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 	
 		$css_file = $path . 'assets/ac-print-email.css';
 		$js_core  = $path . 'assets/ac-print-email.js';
-		$js_a11y  = $path . 'assets/ac-print-email-a11y.js';
 	
 		wp_enqueue_style(
 		  'acpe-style',
@@ -291,23 +298,7 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		  file_exists($css_file) ? filemtime($css_file) : '1.0'
 		);
 	
-		// Inline colors from settings (theme-agnostic)
-		$text = sanitize_hex_color( (string) $this->opt('acpe_text_color') );
-		$bg   = sanitize_hex_color( (string) $this->opt('acpe_menu_bg') );
-	
-	
-		if ($text || $bg) {
-		  $inline = '';
-			if ($text) {
-			  $inline .= ".acpe-toolbar a{ color: {$text} !important; }\n";
-			  $inline .= ".acpe-toolbar a:hover{ opacity: .85; }\n";
-			}
-			if ($bg) {
-			  $inline .= ".acpe-menu{ background: {$bg} !important; }\n";
-			}
-	
-		  wp_add_inline_style('acpe-style', $inline);
-		}
+		$this->add_toolbar_colors('acpe-style');
 	
 		wp_enqueue_script(
 		  'acpe-core',
@@ -317,13 +308,16 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		  true
 		);
 	
-		wp_enqueue_script(
-		  'acpe-a11y',
-		  $url . 'assets/ac-print-email-a11y.js',
-		  ['acpe-core'],
-		  file_exists($js_a11y) ? filemtime($js_a11y) : '1.0',
-		  true
-		);
+		wp_localize_script('acpe-core', 'acpeMessages', [
+		  'copied' => __('Link copied.', 'ac-print-email'),
+		  'manualCopy' => __('Automatic copy was unavailable. The link is selected and ready to copy.', 'ac-print-email'),
+		]);
+	  }
+
+	  private function add_toolbar_colors(string $handle) {
+		$text = sanitize_hex_color((string) $this->opt('acpe_text_color'));
+		$background = sanitize_hex_color((string) $this->opt('acpe_menu_bg'));
+		wp_add_inline_style($handle, '.acpe-toolbar{--acpe-text:' . ($text ?: 'inherit') . ';--acpe-menu-bg:' . ($background ?: '#ffffff') . ';}');
 	  }
 	
 	  /* ==========================================================
@@ -350,8 +344,10 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		 3) Content injection (posts/pages)
 		 ========================================================== */
 		public function inject_toolbar($content) {
-		  if ( is_admin() ) return $content;
+		  if ( is_admin() || $this->rendering_document ) return $content;
 		  if ( ! $this->enabled_on_this_view() ) return $content;
+		  $post = get_post();
+		  if (!$post || (int) $post->ID !== get_queried_object_id()) return $content;
 		
 		  // If user already placed shortcode manually, don't auto-inject.
 		  if ( has_shortcode($content, 'ac_print_email') ) return $content;
@@ -360,139 +356,196 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		  if ( strpos($content, 'data-acpe="1"') !== false ) return $content;
 		
 		  $position = (string) $this->opt('acpe_position'); // before|after
-		  $toolbar  = $this->render_toolbar(get_the_title(), get_permalink());
+		  $toolbar  = $this->render_toolbar(get_the_title($post), get_permalink($post) ?: '', $post);
 		
 		  return ($position === 'after') ? ($content . $toolbar) : ($toolbar . $content);
 		}
 	
 	
 	  public function shortcode($atts = []) {
-		if ( is_admin() ) return '';
-		// Allow shortcode anywhere (even if auto-inject disabled)
-		return $this->render_toolbar(get_the_title(), get_permalink());
+		if (is_admin() || $this->rendering_document) return '';
+		$post = get_post();
+		if (!$post) return '';
+		return $this->render_toolbar(get_the_title($post), get_permalink($post) ?: '', $post);
 	  }
 	
 	  /* ==========================================================
 		 4) Toolbar renderer (shared)
 		 - Used for single posts/pages and archive toolbars
 		 ========================================================== */
-	  private function render_toolbar(string $title, string $url) : string {
-	
-		  // Prevent duplicates (template shortcode + content shortcode + archive holder, etc.)
-		  //if ( $this->acpe_rendered ) return '';
-		  //$this->acpe_rendered = true;
-	
+	  private function render_toolbar(string $title, string $url, ?WP_Post $post = null, bool $preview = false) : string {
 		$providers = (array) $this->opt('acpe_providers');
-		$providers = array_map('sanitize_key', $providers);
-	
-		// NEW: display mode class
 		$mode = sanitize_key((string) $this->opt('acpe_display_mode'));
-		if (!in_array($mode, ['both','icons','labels'], true)) $mode = 'both';
-		$mode_class = 'acpe-mode-' . $mode;
-	
-		ob_start(); ?>
-	
-	
-		<div class="acpe-toolbar <?php echo esc_attr($mode_class); ?>" data-acpe="1"
-		  data-email-subject="<?php echo esc_attr($title); ?>"
-		  data-email-body="<?php echo esc_url($url); ?>"
-		  data-acpe-url="<?php echo esc_url($url); ?>">
-	
-		  <a class="acpe-print" href="#" aria-label="Print this page">
-			<span class="acpe-icon" aria-hidden="true">
-			  <?php echo wp_kses( $this->svg_icon('print'), $this->acpe_allowed_svg_tags() ); ?>
-			</span>
-	
-			<span class="acpe-label">Print</span>
-		  </a>
-	
-		  <span class="acpe-sep" aria-hidden="true">|</span>
-	
-		  <a class="acpe-email-toggle" href="#" aria-haspopup="menu" aria-expanded="false">
-			<span class="acpe-icon" aria-hidden="true">
-			  <?php echo wp_kses( $this->svg_icon('email'), $this->acpe_allowed_svg_tags() ); ?>
-			</span>
-	
-			<span class="acpe-label">Email</span>
-			<span class="acpe-caret" aria-hidden="true">▾</span>
-		  </a>
-	
-		 <div class="acpe-menu" hidden role="menu" aria-label="Email options">
-		  <?php if (in_array('gmail',$providers,true)) : ?>
-			<a href="#" class="acpe-gmail" target="_blank" rel="noopener noreferrer" role="menuitem">
-			  <span class="acpe-icon" aria-hidden="true">
-			  <?php echo wp_kses( $this->svg_icon('gmail'), $this->acpe_allowed_svg_tags() ); ?>
-			</span>
-	
-			  <span class="acpe-label">Gmail</span>
+		if (!in_array($mode, ['both', 'icons', 'labels'], true)) {
+		  $mode = 'both';
+		}
+
+		$labels = $this->provider_labels();
+		$links = $this->email_links($title, $url);
+		$panel_id = wp_unique_id('acpe-email-');
+		$document_url = $post && $this->can_export_post($post) ? add_query_arg('acpe_view', 'print', $url) : '';
+		$print_label = ($document_url || $preview)
+		  ? __('Print / Save as PDF', 'ac-print-email')
+		  : (is_archive() ? __('Print listing', 'ac-print-email') : __('Print this page', 'ac-print-email'));
+		$show_email = (bool) array_intersect($providers, array_keys($labels));
+
+		ob_start();
+		?>
+		<div class="acpe-toolbar acpe-mode-<?php echo esc_attr($mode); ?>" data-acpe="1" data-acpe-url="<?php echo esc_url($url); ?>">
+		  <?php if ($document_url) : ?>
+			<a class="acpe-control acpe-print-view" href="<?php echo esc_url($document_url); ?>">
+			  <?php $this->render_control_label('print', $print_label); ?>
 			</a>
+		  <?php else : ?>
+			<button class="acpe-control acpe-print-current" type="button">
+			  <?php $this->render_control_label('print', $print_label); ?>
+			</button>
 		  <?php endif; ?>
-		
-		  <?php if (in_array('yahoo',$providers,true)) : ?>
-			<a href="#" class="acpe-yahoo" target="_blank" rel="noopener noreferrer" role="menuitem">
-			  <span class="acpe-icon" aria-hidden="true">
-			  <?php echo wp_kses( $this->svg_icon('yahoo'), $this->acpe_allowed_svg_tags() ); ?>
-			</span>
-	
-			  <span class="acpe-label">Yahoo Mail</span>
-			</a>
+
+		  <?php if ($show_email || $preview) : ?>
+			<div class="acpe-email"<?php echo $show_email ? '' : ' hidden'; ?>>
+			  <button class="acpe-control acpe-email-toggle" type="button" aria-expanded="<?php echo $preview ? 'true' : 'false'; ?>" aria-controls="<?php echo esc_attr($panel_id); ?>">
+				<?php $this->render_control_label('email', __('Email', 'ac-print-email')); ?>
+				<span class="acpe-caret" aria-hidden="true">&#9662;</span>
+			  </button>
+			  <div class="acpe-menu" id="<?php echo esc_attr($panel_id); ?>"<?php echo $preview ? '' : ' hidden'; ?>>
+				<?php foreach ($labels as $provider => $label) : ?>
+				  <?php if ($preview || in_array($provider, $providers, true)) : ?>
+					<div class="acpe-option" data-acpe-provider="<?php echo esc_attr($provider); ?>"<?php echo in_array($provider, $providers, true) ? '' : ' hidden'; ?>>
+					  <?php if ('copy' === $provider) : ?>
+						<button class="acpe-control acpe-copy" type="button">
+						  <?php $this->render_control_label($provider, $label); ?>
+						</button>
+					  <?php else : ?>
+						<a class="acpe-control" href="<?php echo esc_url($links[$provider]); ?>"<?php if ('mailto' !== $provider) : ?> target="_blank" rel="noopener noreferrer"<?php endif; ?>>
+						  <?php $this->render_control_label($provider, $label); ?>
+						</a>
+					  <?php endif; ?>
+					</div>
+				  <?php endif; ?>
+				<?php endforeach; ?>
+				<input type="text" class="acpe-copy-field" aria-label="<?php esc_attr_e('Link to copy', 'ac-print-email'); ?>" readonly hidden>
+			  </div>
+			</div>
+			<div class="acpe-status" aria-live="polite" aria-atomic="true"></div>
 		  <?php endif; ?>
-		
-		  <?php if (in_array('outlook',$providers,true)) : ?>
-			<a href="#" class="acpe-outlook" target="_blank" rel="noopener noreferrer" role="menuitem">
-			  <span class="acpe-icon" aria-hidden="true">
-			  <?php echo wp_kses( $this->svg_icon('outlook'), $this->acpe_allowed_svg_tags() ); ?>
-			</span>
-	
-			  <span class="acpe-label">Outlook / Hotmail</span>
-			</a>
-		  <?php endif; ?>
-		  
-			<?php if (in_array('aol',$providers,true)) : ?>
-			<a href="#" class="acpe-aol" target="_blank" rel="noopener noreferrer" role="menuitem">
-			  <span class="acpe-icon" aria-hidden="true">
-			  <?php echo wp_kses( $this->svg_icon('aol'), $this->acpe_allowed_svg_tags() ); ?>
-			</span>
-	
-			  <span class="acpe-label">AOL Mail</span>
-			</a>
-		  <?php endif; ?>
-		
-		  <?php if (count(array_intersect($providers,['gmail','yahoo','outlook','aol'])) > 0
-				 && (in_array('mailto',$providers,true) || in_array('copy',$providers,true))) : ?>
-			<hr class="acpe-hr" aria-hidden="true">
-		  <?php endif; ?>
-		
-		  <?php if (in_array('mailto',$providers,true)) : ?>
-			<a href="#" class="acpe-mailto" role="menuitem">
-			  <span class="acpe-icon" aria-hidden="true">
-			  <?php echo wp_kses( $this->svg_icon('mailto'), $this->acpe_allowed_svg_tags() ); ?>
-			</span>
-	
-			  <span class="acpe-label">Default mail app</span>
-			</a>
-		  <?php endif; ?>
-		
-		  <?php if (in_array('copy',$providers,true)) : ?>
-			<a href="#" class="acpe-copy" role="menuitem">
-			  <span class="acpe-icon" aria-hidden="true">
-			  <?php echo wp_kses( $this->svg_icon('copy'), $this->acpe_allowed_svg_tags() ); ?>
-			</span>
-	
-			  <span class="acpe-label">Copy link</span>
-			</a>
-		  <?php endif; ?>
-		  
-		 
-		  </div>
-		
-		
 		</div>
 		<?php
-		return wp_kses( ob_get_clean(), $this->acpe_allowed_toolbar_html() );
-	
+		return wp_kses(ob_get_clean(), $this->acpe_allowed_toolbar_html());
 	  }
-	
+
+	  private function render_control_label(string $icon, string $label) {
+		?>
+		<span class="acpe-icon" aria-hidden="true">
+		  <?php echo wp_kses($this->svg_icon($icon), $this->acpe_allowed_svg_tags()); ?>
+		</span>
+		<span class="acpe-label"><?php echo esc_html($label); ?></span>
+		<?php
+	  }
+
+	  private function provider_labels(): array {
+		return [
+		  'gmail'   => __('Gmail', 'ac-print-email'),
+		  'yahoo'   => __('Yahoo Mail', 'ac-print-email'),
+		  'outlook' => __('Outlook / Hotmail', 'ac-print-email'),
+		  'aol'     => __('AOL Mail', 'ac-print-email'),
+		  'mailto'  => __('Default mail app', 'ac-print-email'),
+		  'copy'    => __('Copy link', 'ac-print-email'),
+		];
+	  }
+
+	  private function email_links(string $title, string $url): array {
+		$subject = rawurlencode($this->plain_text($title));
+		/* translators: 1: Site name, 2: Content title, 3: Content URL. */
+		$message = __('From %1$s: %2$s%3$s', 'ac-print-email');
+		$body = rawurlencode(sprintf(
+		  $message,
+		  $this->plain_text(get_bloginfo('name')),
+		  $this->plain_text($title),
+		  "\r\n\r\n" . $url
+		));
+
+		return [
+		  'gmail'   => 'https://mail.google.com/mail/?view=cm&fs=1&tf=1&su=' . $subject . '&body=' . $body,
+		  'yahoo'   => 'https://compose.mail.yahoo.com/?subj=' . $subject . '&body=' . $body,
+		  'outlook' => 'https://outlook.live.com/mail/0/deeplink/compose?subject=' . $subject . '&body=' . $body,
+		  'aol'     => 'https://mail.aol.com/webmail-std/en-us/composemessage?subject=' . $subject . '&body=' . $body,
+		  'mailto'  => 'mailto:?subject=' . $subject . '&body=' . $body,
+		];
+	  }
+
+	  private function plain_text(string $html): string {
+		return html_entity_decode(wp_strip_all_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+	  }
+
+	  public function register_document_query_var(array $vars): array {
+		$vars[] = 'acpe_view';
+		return $vars;
+	  }
+
+	  private function can_export_post(WP_Post $post): bool {
+		return is_post_publicly_viewable($post) && '' === $post->post_password;
+	  }
+
+	  public function serve_document() {
+		$view = get_query_var('acpe_view');
+		if (!in_array($view, ['print', 'html', 'text'], true) || !is_singular() || is_feed() || is_preview()) {
+		  return;
+		}
+
+		$article = get_queried_object();
+		if (!$article instanceof WP_Post || !$this->can_export_post($article)) {
+		  nocache_headers();
+		  wp_die(esc_html__('This article is unavailable for export.', 'ac-print-email'), '', ['response' => 404]);
+		}
+
+		$this->rendering_document = true;
+		$title = $this->plain_text(get_the_title($article));
+		$source_url = get_permalink($article);
+		$body = str_replace('<!--nextpage-->', '', $article->post_content);
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Render standard WordPress blocks, formatting, and shortcodes.
+		$content = $this->document_content(apply_filters('the_content', $body));
+		$filename = trim(preg_replace('/[^a-zA-Z0-9_-]+/', '-', remove_accents($title)), '-_');
+		$filename = substr($filename, 0, 100) ?: 'article-' . $article->ID;
+
+		nocache_headers();
+		header('X-Robots-Tag: noindex, follow');
+		header('X-Content-Type-Options: nosniff');
+
+		if ('text' === $view) {
+		  header('Content-Type: text/plain; charset=UTF-8');
+		  header('Content-Disposition: attachment; filename="' . $filename . '.txt"');
+		  $text = preg_replace('/<li(?:\s[^>]*)?>/i', "\n- ", $content);
+		  $text = preg_replace('/<\/(?:td|th)>/i', "\t", $text);
+		  $text = preg_replace('/<br\s*\/?>|<\/(?:p|h[1-6]|li|blockquote|div|section|figcaption|tr|pre)>/i', "\n", $text);
+		  $text = preg_replace('/\n{3,}/', "\n\n", $this->plain_text($text));
+		  // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- This response is a plain-text attachment.
+		  echo $title . "\n" . esc_url_raw($source_url) . "\n\n" . trim($text) . "\n";
+		  exit;
+		}
+
+		header('Content-Type: text/html; charset=UTF-8');
+		if ('html' === $view) {
+		  header('Content-Disposition: attachment; filename="' . $filename . '.html"');
+		}
+		require __DIR__ . '/templates/article-document.php';
+		exit;
+	  }
+
+	  private function document_content(string $content): string {
+		$tags = wp_kses_allowed_html('post');
+		foreach (['button', 'form', 'input', 'textarea', 'select', 'iframe', 'audio', 'video', 'source', 'object', 'embed', 'script', 'style'] as $tag) {
+		  unset($tags[$tag]);
+		}
+		foreach ($tags as &$attributes) {
+		  unset($attributes['style']);
+		}
+		unset($attributes);
+		unset($tags['img']['loading'], $tags['img']['decoding']);
+		$content = preg_replace('@<(script|style)\b[^>]*>.*?</\1\s*>@is', '', $content);
+		return wp_kses($content, $tags);
+	  }
+
 	  /* ==========================================================
 		 5) Archive toolbar holder (category + tag)
 		 - SAFE method: output once in wp_footer hidden container
@@ -501,10 +554,6 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 	  public function taxonomy_toolbar_footer_holder() {
 		if ( is_admin() ) return;
 		if ( ! $this->enabled_on_this_archive() ) return;
-	
-		  // Prevent duplicate archive holder output
-		  //if ( $this->acpe_rendered ) return;
-		  //$this->acpe_rendered = true;
 	
 		$obj = get_queried_object();
 		$title = '';
@@ -684,56 +733,19 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 	  }
 	
 		public function admin_enqueue_assets($hook) {
-		  // Only on our settings page
 		  if ($hook !== 'settings_page_' . self::MENU_SLUG) return;
-		
-		  // Frontend CSS so preview matches
-		  wp_enqueue_style(
-			'acpe-style-admin-preview',
-			plugin_dir_url(__FILE__) . 'assets/ac-print-email.css',
-			[],
-			'1.0'
-		  );
-		// Apply the same color overrides used on the frontend (admin preview only)
-		$text = sanitize_hex_color( (string) $this->opt('acpe_text_color') );
-		$bg   = sanitize_hex_color( (string) $this->opt('acpe_menu_bg') );
-		
-		$inline = '';
-		
-		if ( $text ) {
-		  $inline .= ".acpe-toolbar a{ color: {$text} !important; }\n";
-		  $inline .= ".acpe-toolbar a:hover{ opacity: .85; }\n";
-		}
-		
-		if ( $bg ) {
-		  $inline .= "#acpe-preview .acpe-menu{ background: {$bg} !important; background-color: {$bg} !important; }\n";
-		}
-		
-		// Force the dropdown visible in the admin preview (so you can see the color)
-		$inline .= "#acpe-preview .acpe-menu[hidden]{ display:block !important; }\n";
-		$inline .= "#acpe-preview .acpe-menu{ position: static !important; margin-top: .35rem !important; }\n";
-		
-		if ( $inline ) {
-		  wp_add_inline_style( 'acpe-style-admin-preview', $inline );
-		}
-	
-		
-		// Force the dropdown visible in the admin preview (so you can see the color)
-		$inline .= "#acpe-preview .acpe-menu[hidden]{ display:block !important; }\n";
-		$inline .= "#acpe-preview .acpe-menu{ position: static !important; margin-top: .35rem !important; }\n";
-	
-	
-		
-		  //  WordPress color picker
+
+		  $url = plugin_dir_url(__FILE__);
+		  $css_file = __DIR__ . '/assets/ac-print-email.css';
+		  $js_file = __DIR__ . '/assets/acpe-admin.js';
+		  wp_enqueue_style('acpe-style-admin-preview', $url . 'assets/ac-print-email.css', [], filemtime($css_file));
+		  $this->add_toolbar_colors('acpe-style-admin-preview');
+		  wp_add_inline_style('acpe-style-admin-preview', '#acpe-preview{padding:.75rem;background:#fff;border:1px solid #aaa;display:inline-block;max-width:100%;box-sizing:border-box;}#acpe-preview .acpe-menu{position:static;margin-block-start:.25rem;}');
+
 		  wp_enqueue_style('wp-color-picker');
-		  wp_enqueue_script('wp-color-picker');
-		
-		  //  Init color pickers (no extra file needed)
-		  $js = "jQuery(function($){ $('.acpe-color-field').wpColorPicker(); });";
-		  wp_add_inline_script('wp-color-picker', $js);
+		  wp_enqueue_script('acpe-admin', $url . 'assets/acpe-admin.js', ['wp-color-picker'], filemtime($js_file), true);
 		}
-	
-	
+
 	  public function render_settings_page() {
 		if ( ! current_user_can('manage_options') ) return;
 	
@@ -754,111 +766,100 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 	
 			  <!-- Enable on posts/pages -->
 			  <tr>
-				<th scope="row">Enable on Posts</th>
+				<th scope="row"><?php esc_html_e('Posts', 'ac-print-email'); ?></th>
 				<td><label>
-				  <input type="checkbox" name="acpe_enable_posts" value="1" <?php checked($this->opt('acpe_enable_posts'),1); ?>>
-				  Yes
+				  <input type="checkbox" id="acpe-enable-posts" name="acpe_enable_posts" value="1" <?php checked($this->opt('acpe_enable_posts'),1); ?>>
+				  <?php esc_html_e('Show automatically on posts', 'ac-print-email'); ?>
 				</label></td>
 			  </tr>
 	
 			  <tr>
-				<th scope="row">Enable on Pages</th>
+				<th scope="row"><?php esc_html_e('Pages', 'ac-print-email'); ?></th>
 				<td><label>
-				  <input type="checkbox" name="acpe_enable_pages" value="1" <?php checked($this->opt('acpe_enable_pages'),1); ?>>
-				  Yes
+				  <input type="checkbox" id="acpe-enable-pages" name="acpe_enable_pages" value="1" <?php checked($this->opt('acpe_enable_pages'),1); ?>>
+				  <?php esc_html_e('Show automatically on pages', 'ac-print-email'); ?>
 				</label></td>
 			  </tr>
 	
 			  <!-- Per-taxonomy toggles -->
 			  <tr>
-				<th scope="row">Enable on Category pages</th>
+				<th scope="row"><?php esc_html_e('Category archives', 'ac-print-email'); ?></th>
 				<td><label>
 				  <input type="checkbox" name="acpe_enable_category" value="1" <?php checked($this->opt('acpe_enable_category'),1); ?>>
-				  Yes (show toolbar once near the top of category archives)
+				  <?php esc_html_e('Show the toolbar on category archives', 'ac-print-email'); ?>
 				</label></td>
 			  </tr>
 	
 			  <tr>
-				<th scope="row">Enable on Tag pages</th>
+				<th scope="row"><?php esc_html_e('Tag archives', 'ac-print-email'); ?></th>
 				<td><label>
 				  <input type="checkbox" name="acpe_enable_tag" value="1" <?php checked($this->opt('acpe_enable_tag'),1); ?>>
-				  Yes (show toolbar once near the top of tag archives)
+				  <?php esc_html_e('Show the toolbar on tag archives', 'ac-print-email'); ?>
 				</label></td>
 			  </tr>
 	
 			  <!-- Auto-inject position -->
 			  <tr>
-				<th scope="row">Position</th>
+				<th scope="row"><label for="acpe-position"><?php esc_html_e('Position', 'ac-print-email'); ?></label></th>
 				<td>
-				  <select name="acpe_position">
-					<option value="before" <?php selected($this->opt('acpe_position'),'before'); ?>>Before content</option>
-					<option value="after"  <?php selected($this->opt('acpe_position'),'after');  ?>>After content</option>
+				  <select id="acpe-position" name="acpe_position">
+					<option value="before" <?php selected($this->opt('acpe_position'),'before'); ?>><?php esc_html_e('Before content', 'ac-print-email'); ?></option>
+					<option value="after"  <?php selected($this->opt('acpe_position'),'after');  ?>><?php esc_html_e('After content', 'ac-print-email'); ?></option>
 				  </select>
 				</td>
 			  </tr>
 			  <tr>
-				<th scope="row">Placement</th>
+				<th scope="row"><label for="acpe-placement"><?php esc_html_e('Placement', 'ac-print-email'); ?></label></th>
 			   <td>
-				  <select name="acpe_placement">
-					<option value="auto" <?php selected($this->opt('acpe_placement'),'auto'); ?>>Auto (inject into content)</option>
-					<option value="shortcode" <?php selected($this->opt('acpe_placement'),'shortcode'); ?>>Shortcode only</option>
+				  <select id="acpe-placement" name="acpe_placement">
+					<option value="auto" <?php selected($this->opt('acpe_placement'),'auto'); ?>><?php esc_html_e('Automatic', 'ac-print-email'); ?></option>
+					<option value="shortcode" <?php selected($this->opt('acpe_placement'),'shortcode'); ?>><?php esc_html_e('Shortcode only', 'ac-print-email'); ?></option>
 				  </select>
-				  <p class="description">Use “Shortcode only” for full control of placement in older/custom themes.</p>
-				  <p class="description">Position applies only when Placement is Auto.</p>
+				  <p class="description"><?php esc_html_e('The Position setting applies to automatic placement.', 'ac-print-email'); ?></p>
 				</td>
 			  </tr>
 	
 			  <!-- NEW: display mode -->
 			  <tr>
-				<th scope="row">Show labels / icons</th>
+				<th scope="row"><label for="acpe-display-mode"><?php esc_html_e('Toolbar appearance', 'ac-print-email'); ?></label></th>
 				<td>
-				  <select name="acpe_display_mode">
-					<option value="both"   <?php selected($display_mode,'both'); ?>>Icons + labels</option>
-					<option value="icons"  <?php selected($display_mode,'icons'); ?>>Icons only</option>
-					<option value="labels" <?php selected($display_mode,'labels'); ?>>Labels only</option>
+				  <select id="acpe-display-mode" name="acpe_display_mode">
+					<option value="both"   <?php selected($display_mode,'both'); ?>><?php esc_html_e('Icons and labels', 'ac-print-email'); ?></option>
+					<option value="icons"  <?php selected($display_mode,'icons'); ?>><?php esc_html_e('Icons only', 'ac-print-email'); ?></option>
+					<option value="labels" <?php selected($display_mode,'labels'); ?>><?php esc_html_e('Labels only', 'ac-print-email'); ?></option>
 				  </select>
-				  <p class="description">Controls whether the toolbar shows icons, labels, or both.</p>
 				</td>
 			  </tr>
 	
 			  <!-- Colors -->
 			  <tr>
-				<th scope="row">Toolbar text color</th>
+				<th scope="row"><label for="acpe-text-color"><?php esc_html_e('Toolbar text color', 'ac-print-email'); ?></label></th>
 				<td>
 				<input type="text"
-					   name="acpe_text_color"
+					   id="acpe-text-color" name="acpe_text_color"
 					   value="<?php echo esc_attr($this->opt('acpe_text_color')); ?>"
 					   class="acpe-color-field"
 					   data-default-color="#000000" />
-				  <p class="description">Example: #000000</p>
 				</td>
 			  </tr>
 	
 			  <tr>
-				<th scope="row">Dropdown background color</th>
+				<th scope="row"><label for="acpe-menu-bg"><?php esc_html_e('Dropdown background color', 'ac-print-email'); ?></label></th>
 				<td>
 				<input type="text"
-					   name="acpe_menu_bg"
+					   id="acpe-menu-bg" name="acpe_menu_bg"
 					   value="<?php echo esc_attr($this->opt('acpe_menu_bg')); ?>"
 					   class="acpe-color-field"
 					   data-default-color="#ffffff" />
-				  <p class="description">Example: #ffffff</p>
 				</td>
 			  </tr>
 	
 			  <!-- Providers -->
 			  <tr>
-				<th scope="row">Email options</th>
+				<th scope="row"><?php esc_html_e('Email options', 'ac-print-email'); ?></th>
 				<td>
 				  <?php
-				  $all = [
-					'gmail'   => 'Gmail',
-					'yahoo'   => 'Yahoo Mail',
-					'outlook' => 'Outlook / Hotmail',
-					'aol'     => 'AOL Mail',
-					'mailto'  => 'Default mail app',
-					'copy'    => 'Copy link',
-				  ];
+				  $all = $this->provider_labels();
 				  foreach ($all as $key => $label) : ?>
 					<label style="display:block;margin:.15rem 0;">
 					  <input type="checkbox" name="acpe_providers[]" value="<?php echo esc_attr($key); ?>"
@@ -866,7 +867,7 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 					  <?php echo esc_html($label); ?>
 					</label>
 				  <?php endforeach; ?>
-				  <p class="description">Webmail options open a compose window in a new tab. Copy link is the universal fallback.</p>
+				  <p class="description"><?php esc_html_e('Webmail options open a draft in a new tab.', 'ac-print-email'); ?></p>
 				</td>
 			  </tr>
 	
@@ -877,20 +878,20 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 	
 		  <!-- Preview panel -->
 		  <hr>
-		  <h2>Preview</h2>
-		  <p class="description">This is a live preview of your current settings.</p>
-		  <div id="acpe-preview" style="padding:12px; background:#fff; border:1px solid #ddd; border-radius:10px; display:inline-block;">
+		  <h2><?php esc_html_e('Toolbar preview', 'ac-print-email'); ?></h2>
+		  <p class="description"><?php esc_html_e('Appearance and email options update as you edit them.', 'ac-print-email'); ?></p>
+		  <div id="acpe-preview" inert>
 			<?php
-				$this->acpe_rendered = false; // allow preview to render even if toolbar rendered elsewhere
-				echo wp_kses(
-				  $this->render_toolbar('Example Post Title', esc_url( home_url('/example-post/') )),
-				  $this->acpe_allowed_toolbar_html()
-				);
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The toolbar renderer sanitizes its markup.
+			echo $this->render_toolbar(__('Example post title', 'ac-print-email'), home_url('/example-post/'), null, true);
 			?>
 		  </div>
+		  <div id="acpe-contrast-status" role="status">
+			<p data-acpe-low-contrast hidden><?php esc_html_e('These colors may be hard to read, including on a white background. Choose colors with more contrast.', 'ac-print-email'); ?></p>
+		  </div>
 	
-		  <h2 style="margin-top:24px;">Shortcode</h2>
-		  <p>Use <code>[ac_print_email]</code> to place the toolbar manually.</p>
+		  <h2><?php esc_html_e('Shortcode', 'ac-print-email'); ?></h2>
+		  <p><code>[ac_print_email]</code></p>
 	
 		  <!-- ======================================================
 			   Deprecated / removed approaches (kept as history)

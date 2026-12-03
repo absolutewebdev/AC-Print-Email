@@ -1,0 +1,153 @@
+html {
+	color: #171717;
+	background: #fff;
+}
+
+body {
+	margin: 0 auto;
+	padding: 1.25rem;
+	max-inline-size: 48rem;
+	font: 1.1rem/1.6 Georgia, serif;
+	overflow-wrap: anywhere;
+}
+
+a {
+	color: #174b87;
+	text-decoration: underline;
+}
+
+.acpe-document-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: .5rem 1.25rem;
+	align-items: center;
+	padding-block-end: .75rem;
+	border-block-end: 1px solid #a7a7a7;
+	font: 1rem/1.5 system-ui, sans-serif;
+}
+
+.acpe-document-actions a,
+.acpe-document-actions button {
+	padding-block: .35rem;
+}
+
+.acpe-document-actions button {
+	padding-inline: .75rem;
+	font: inherit;
+	color: #fff;
+	background: #174b87;
+	border: 1px solid #174b87;
+	border-radius: .25rem;
+	cursor: pointer;
+}
+
+:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: 3px;
+}
+
+.acpe-document-actions button:focus-visible {
+	outline-color: #174b87;
+}
+
+.acpe-document-heading p,
+figcaption {
+	font-size: .9em;
+}
+
+img {
+	max-inline-size: 100%;
+	block-size: auto;
+}
+
+figure,
+blockquote {
+	margin-inline: 0;
+}
+
+blockquote {
+	padding-inline-start: 1em;
+	border-inline-start: 2px solid currentColor;
+}
+
+table {
+	inline-size: 100%;
+	border-collapse: collapse;
+}
+
+caption {
+	font-weight: bold;
+	text-align: start;
+}
+
+td,
+th {
+	padding: .35em;
+	border: 1px solid #777;
+	text-align: start;
+	vertical-align: top;
+}
+
+pre {
+	white-space: pre-wrap;
+}
+
+.addtoany_share_save_container,
+.a2a_kit {
+	display: none;
+}
+
+.acpe-document-content .screen-reader-text,
+.acpe-document-content .sr-only {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	margin: -1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+@page {
+	margin: 0.7in;
+}
+
+@media print {
+	.acpe-document-actions,
+	noscript {
+		display: none;
+	}
+
+	body {
+		max-inline-size: none;
+		padding: 0;
+		color: #000;
+		font-size: 11pt;
+	}
+
+	a {
+		color: inherit;
+	}
+
+	h1, h2, h3, h4, h5, h6, caption {
+		break-after: avoid;
+	}
+
+	p, li {
+		orphans: 3;
+		widows: 3;
+	}
+
+	thead {
+		display: table-header-group;
+	}
+
+	tr, figure, img {
+		break-inside: avoid;
+	}
+
+	img {
+		max-block-size: 8in;
+		object-fit: contain;
+	}
+}
