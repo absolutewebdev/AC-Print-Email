@@ -24,6 +24,7 @@ $acpe_option_keys = [
 	'acpe_text_color',
 	'acpe_menu_bg',
 	'acpe_display_mode',
+	'acpe_show_borders',
 ];
 
 if ( is_multisite() ) {

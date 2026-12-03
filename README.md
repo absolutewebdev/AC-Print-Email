@@ -4,7 +4,7 @@
 **Requires WordPress:** 6.0
 **Requires PHP:** 7.4
 **Tested up to:** 7.2
-**Stable version:** 1.3.1
+**Stable version:** 1.3.2
 **License:** GPLv2 or later
 **License URI:** https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -34,7 +34,7 @@ AC Print + Email is built around people.
 This plugin follows a few simple principles:
 
 * **Use tools users already trust**  
-  Print / Save as PDF opens a clean article view. Use its print button to choose a printer or save a PDF where your browser offers that option. Email opens in the visitor’s own mail provider or app.
+  Print / Save opens a clean article view. Use its print button to choose a printer or save a PDF where your browser offers that option. You can also download HTML or plain text. Email opens in the visitor’s own mail provider or app.
 
 * **Avoid third-party services**  
   No URL shorteners, redirect chains, or external dashboards.
@@ -126,7 +126,9 @@ The toolbar supports:
 
 The toolbar can be automatically injected into content, or placed manually using a shortcode: [ac_print_email]
 
-Open Print / Save as PDF from a public article to print or download it. The HTML download preserves text structure and links. Images linked to the original site may require an internet connection. Interactive embeds and controls are omitted from the article view. Browser-generated PDF accessibility depends on the browser and its output.
+Open Print / Save from a public article to print or download it. The HTML download preserves text structure and links. Images linked to the original site may require an internet connection. Interactive embeds and controls are omitted from the article view. Browser-generated PDF accessibility depends on the browser and its output.
+
+Use Toolbar borders in the plugin settings to show or hide the borders around the Print and Email controls.
 
 
 ## Screenshots
@@ -138,6 +140,12 @@ Open Print / Save as PDF from a public article to print or download it. The HTML
 5. Plugin settings page live preview and shortcode
 
 ## Changelog
+
+### 1.3.2
+
+* Added an option to hide borders around the Print and Email controls.
+* Renamed the toolbar action to Print / Save to reflect the available download formats.
+* Included the author and original publication date in print, HTML, and plain-text exports.
 
 ### 1.3.1
 

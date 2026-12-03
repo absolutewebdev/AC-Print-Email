@@ -35,6 +35,14 @@ $acpe_heading = $title ?: __('Untitled', 'ac-print-email');
 		<article>
 			<header class="acpe-document-heading">
 				<h1><?php echo esc_html($acpe_heading); ?></h1>
+				<?php if ('' !== $byline) : ?>
+					<p class="acpe-document-byline"><?php echo esc_html($byline); ?></p>
+				<?php endif; ?>
+				<?php if ('' !== $published_date) : ?>
+					<p class="acpe-document-byline">
+						<time datetime="<?php echo esc_attr($published_at->format('Y-m-d')); ?>"><?php echo esc_html($published_date); ?></time>
+					</p>
+				<?php endif; ?>
 				<p><?php esc_html_e('Source', 'ac-print-email'); ?> <a href="<?php echo esc_url($source_url); ?>"><?php echo esc_html($source_url); ?></a></p>
 			</header>
 			<div class="acpe-document-content">

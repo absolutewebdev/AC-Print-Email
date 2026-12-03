@@ -33,6 +33,11 @@
 	cursor: pointer;
 }
 
+.acpe-toolbar.acpe-borderless > .acpe-control,
+.acpe-toolbar.acpe-borderless > .acpe-email > .acpe-email-toggle {
+	border: 0;
+}
+
 .acpe-toolbar .acpe-control:hover {
 	text-decoration: underline;
 }

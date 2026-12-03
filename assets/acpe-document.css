@@ -55,6 +55,10 @@ figcaption {
 	font-size: .9em;
 }
 
+.acpe-document-byline {
+	margin-block: .35em;
+}
+
 img {
 	max-inline-size: 100%;
 	block-size: auto;

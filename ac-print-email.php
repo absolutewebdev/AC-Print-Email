@@ -7,7 +7,7 @@
  * Plugin Name: AC Print + Email
  * Plugin URI:  https://absolutewebdev.com/
  * Description: Adds a clean Print link and a Craigslist-style Email dropdown (webmail + mailto + copy link) for posts/pages + archives. No tracking, no external services.
- * Version:     1.3.1
+ * Version:     1.3.2
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author:      James Richardson
@@ -37,6 +37,7 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 	  const MENU_SLUG = 'acpe';      // options page slug
 	  // Keep asset revisions in the URL path for sites that strip query strings.
 	  private const TOOLBAR_ASSET_DIR = 'assets/toolbar-v2/';
+	  private const TOOLBAR_STYLESHEET = 'assets/toolbar-v3/ac-print-email.css';
 	
 	  public function __construct() {
 	
@@ -95,6 +96,7 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		  if (!is_string($text) || '' === $text) return $text;
 
 		  $print_labels = [
+			__('Print / Save', 'ac-print-email'),
 			__('Print / Save as PDF', 'ac-print-email'),
 			__('Print this page', 'ac-print-email'),
 			__('Print listing', 'ac-print-email'),
@@ -266,6 +268,7 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		  // NEW: display mode
 		  // both | icons | labels
 		  'acpe_display_mode'    => 'both',
+		  'acpe_show_borders'    => 1,
 		];
 	  }
 	
@@ -290,7 +293,7 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		$url  = plugin_dir_url(__FILE__);
 		$path = plugin_dir_path(__FILE__);
 	
-		$css_asset = self::TOOLBAR_ASSET_DIR . 'ac-print-email.css';
+		$css_asset = self::TOOLBAR_STYLESHEET;
 		$js_asset  = self::TOOLBAR_ASSET_DIR . 'ac-print-email.js';
 		$css_file  = $path . $css_asset;
 		$js_file   = $path . $js_asset;
@@ -389,13 +392,14 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		$panel_id = wp_unique_id('acpe-email-');
 		$document_url = $post && $this->can_export_post($post) ? add_query_arg('acpe_view', 'print', $url) : '';
 		$print_label = ($document_url || $preview)
-		  ? __('Print / Save as PDF', 'ac-print-email')
+		  ? __('Print / Save', 'ac-print-email')
 		  : (is_archive() ? __('Print listing', 'ac-print-email') : __('Print this page', 'ac-print-email'));
 		$show_email = (bool) array_intersect($providers, array_keys($labels));
+		$border_class = $this->opt('acpe_show_borders') ? '' : ' acpe-borderless';
 
 		ob_start();
 		?>
-		<div class="acpe-toolbar acpe-mode-<?php echo esc_attr($mode); ?>" data-acpe="1" data-acpe-url="<?php echo esc_url($url); ?>">
+		<div class="acpe-toolbar acpe-mode-<?php echo esc_attr($mode . $border_class); ?>" data-acpe="1" data-acpe-url="<?php echo esc_url($url); ?>">
 		  <?php if ($document_url) : ?>
 			<a class="acpe-control acpe-print-view" href="<?php echo esc_url($document_url); ?>">
 			  <?php $this->render_control_label('print', $print_label); ?>
@@ -506,6 +510,12 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		$this->rendering_document = true;
 		$title = $this->plain_text(get_the_title($article));
 		$source_url = get_permalink($article);
+		$author_id = (int) $article->post_author;
+		$author = $author_id > 0 ? get_the_author_meta('display_name', $author_id) : '';
+		/* translators: %s: The author’s display name. */
+		$byline = '' !== $author ? sprintf(__('By %s', 'ac-print-email'), $author) : '';
+		$published_at = get_post_datetime($article);
+		$published_date = $published_at ? (string) get_the_date('', $article) : '';
 		$body = str_replace('<!--nextpage-->', '', $article->post_content);
 		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Render standard WordPress blocks, formatting, and shortcodes.
 		$content = $this->document_content(apply_filters('the_content', $body));
@@ -523,8 +533,16 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		  $text = preg_replace('/<\/(?:td|th)>/i', "\t", $text);
 		  $text = preg_replace('/<br\s*\/?>|<\/(?:p|h[1-6]|li|blockquote|div|section|figcaption|tr|pre)>/i', "\n", $text);
 		  $text = preg_replace('/\n{3,}/', "\n\n", $this->plain_text($text));
+		  $heading = [$title];
+		  if ('' !== $byline) {
+			$heading[] = $this->plain_text($byline);
+		  }
+		  if ('' !== $published_date) {
+			$heading[] = $this->plain_text($published_date);
+		  }
+		  $heading[] = esc_url_raw($source_url);
 		  // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- This response is a plain-text attachment.
-		  echo $title . "\n" . esc_url_raw($source_url) . "\n\n" . trim($text) . "\n";
+		  echo implode("\n", $heading) . "\n\n" . trim($text) . "\n";
 		  exit;
 		}
 
@@ -704,6 +722,11 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 			'sanitize_callback' => [$this, 'sanitize_display_mode'],
 			'default' => 'both',
 		  ]);
+
+		  register_setting(self::OPT_GROUP, 'acpe_show_borders', [
+			'sanitize_callback' => [$this, 'sanitize_checkbox'],
+			'default' => 1,
+		  ]);
 		
 		  register_setting(self::OPT_GROUP, 'acpe_text_color', [
 			'sanitize_callback' => 'sanitize_hex_color',
@@ -740,15 +763,16 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		  if ($hook !== 'settings_page_' . self::MENU_SLUG) return;
 
 		  $url = plugin_dir_url(__FILE__);
-		  $css_asset = self::TOOLBAR_ASSET_DIR . 'ac-print-email.css';
+		  $css_asset = self::TOOLBAR_STYLESHEET;
+		  $js_asset = 'assets/toolbar-v3/acpe-admin.js';
 		  $css_file = __DIR__ . '/' . $css_asset;
-		  $js_file = __DIR__ . '/assets/acpe-admin.js';
+		  $js_file = __DIR__ . '/' . $js_asset;
 		  wp_enqueue_style('acpe-style-admin-preview', $url . $css_asset, [], filemtime($css_file));
 		  $this->add_toolbar_colors('acpe-style-admin-preview');
 		  wp_add_inline_style('acpe-style-admin-preview', '#acpe-preview{padding:.75rem;background:#fff;border:1px solid #aaa;display:inline-block;max-width:100%;box-sizing:border-box;}#acpe-preview .acpe-menu{position:static;margin-block-start:.25rem;}');
 
 		  wp_enqueue_style('wp-color-picker');
-		  wp_enqueue_script('acpe-admin', $url . 'assets/acpe-admin.js', ['wp-color-picker'], filemtime($js_file), true);
+		  wp_enqueue_script('acpe-admin', $url . $js_asset, ['wp-color-picker'], filemtime($js_file), true);
 		}
 
 	  public function render_settings_page() {
@@ -836,6 +860,14 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 				</td>
 			  </tr>
 	
+			  <tr>
+				<th scope="row"><?php esc_html_e('Toolbar borders', 'ac-print-email'); ?></th>
+				<td><label>
+				  <input type="checkbox" id="acpe-show-borders" name="acpe_show_borders" value="1" <?php checked($this->opt('acpe_show_borders'), 1); ?>>
+				  <?php esc_html_e('Show borders around the Print and Email controls', 'ac-print-email'); ?>
+				</label></td>
+			  </tr>
+
 			  <!-- Colors -->
 			  <tr>
 				<th scope="row"><label for="acpe-text-color"><?php esc_html_e('Toolbar text color', 'ac-print-email'); ?></label></th>

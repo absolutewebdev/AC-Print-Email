@@ -3,11 +3,12 @@ jQuery(function ($) {
 
 	const preview = document.querySelector('#acpe-preview .acpe-toolbar');
 	const mode = document.getElementById('acpe-display-mode');
+	const showBorders = document.getElementById('acpe-show-borders');
 	const foreground = document.getElementById('acpe-text-color');
 	const background = document.getElementById('acpe-menu-bg');
 	const warning = document.querySelector('[data-acpe-low-contrast]');
 	const providers = Array.from(document.getElementsByName('acpe_providers[]'));
-	if (!preview || !mode || !foreground || !background) return;
+	if (!preview || !mode || !showBorders || !foreground || !background) return;
 
 	function hexColor(input, fallback) {
 		const value = input.value.trim();
@@ -38,6 +39,7 @@ jQuery(function ($) {
 
 		preview.classList.remove('acpe-mode-both', 'acpe-mode-icons', 'acpe-mode-labels');
 		preview.classList.add('acpe-mode-' + mode.value);
+		preview.classList.toggle('acpe-borderless', !showBorders.checked);
 		preview.style.setProperty('--acpe-text', textColor);
 		preview.style.setProperty('--acpe-menu-bg', menuColor);
 		preview.querySelector('.acpe-email').hidden = selected.length === 0;
@@ -55,7 +57,7 @@ jQuery(function ($) {
 		clear: () => window.requestAnimationFrame(refresh)
 	});
 
-	for (const control of [mode, foreground, background, ...providers]) {
+	for (const control of [mode, showBorders, foreground, background, ...providers]) {
 		control.addEventListener('input', refresh);
 		control.addEventListener('change', refresh);
 	}
