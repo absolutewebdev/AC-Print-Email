@@ -7,7 +7,7 @@
  * Plugin Name: AC Print + Email
  * Plugin URI:  https://absolutewebdev.com/
  * Description: Adds a clean Print link and a Craigslist-style Email dropdown (webmail + mailto + copy link) for posts/pages + archives. No tracking, no external services.
- * Version:     1.3.0
+ * Version:     1.3.1
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author:      James Richardson
@@ -35,6 +35,8 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		 ========================================================== */
 	  const OPT_GROUP = 'acpe';      // settings_fields('acpe')
 	  const MENU_SLUG = 'acpe';      // options page slug
+	  // Keep asset revisions in the URL path for sites that strip query strings.
+	  private const TOOLBAR_ASSET_DIR = 'assets/toolbar-v2/';
 	
 	  public function __construct() {
 	
@@ -288,12 +290,14 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		$url  = plugin_dir_url(__FILE__);
 		$path = plugin_dir_path(__FILE__);
 	
-		$css_file = $path . 'assets/ac-print-email.css';
-		$js_core  = $path . 'assets/ac-print-email.js';
+		$css_asset = self::TOOLBAR_ASSET_DIR . 'ac-print-email.css';
+		$js_asset  = self::TOOLBAR_ASSET_DIR . 'ac-print-email.js';
+		$css_file  = $path . $css_asset;
+		$js_file   = $path . $js_asset;
 	
 		wp_enqueue_style(
 		  'acpe-style',
-		  $url . 'assets/ac-print-email.css',
+		  $url . $css_asset,
 		  [],
 		  file_exists($css_file) ? filemtime($css_file) : '1.0'
 		);
@@ -302,9 +306,9 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 	
 		wp_enqueue_script(
 		  'acpe-core',
-		  $url . 'assets/ac-print-email.js',
+		  $url . $js_asset,
 		  [],
-		  file_exists($js_core) ? filemtime($js_core) : '1.0',
+		  file_exists($js_file) ? filemtime($js_file) : '1.0',
 		  true
 		);
 	
@@ -736,9 +740,10 @@ if ( ! class_exists( 'ACPE_Print_Email_Plugin' ) ) {
 		  if ($hook !== 'settings_page_' . self::MENU_SLUG) return;
 
 		  $url = plugin_dir_url(__FILE__);
-		  $css_file = __DIR__ . '/assets/ac-print-email.css';
+		  $css_asset = self::TOOLBAR_ASSET_DIR . 'ac-print-email.css';
+		  $css_file = __DIR__ . '/' . $css_asset;
 		  $js_file = __DIR__ . '/assets/acpe-admin.js';
-		  wp_enqueue_style('acpe-style-admin-preview', $url . 'assets/ac-print-email.css', [], filemtime($css_file));
+		  wp_enqueue_style('acpe-style-admin-preview', $url . $css_asset, [], filemtime($css_file));
 		  $this->add_toolbar_colors('acpe-style-admin-preview');
 		  wp_add_inline_style('acpe-style-admin-preview', '#acpe-preview{padding:.75rem;background:#fff;border:1px solid #aaa;display:inline-block;max-width:100%;box-sizing:border-box;}#acpe-preview .acpe-menu{position:static;margin-block-start:.25rem;}');
 

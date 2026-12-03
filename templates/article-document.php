@@ -48,7 +48,7 @@ $acpe_heading = $title ?: __('Untitled', 'ac-print-email');
 	<?php
 	if ($acpe_is_print_view) {
 		$acpe_plugin_dir = dirname(__DIR__);
-		$acpe_script_path = 'assets/ac-print-email.js';
+		$acpe_script_path = self::TOOLBAR_ASSET_DIR . 'ac-print-email.js';
 		wp_enqueue_script(
 			'acpe-document',
 			plugins_url($acpe_script_path, $acpe_plugin_dir . '/ac-print-email.php'),

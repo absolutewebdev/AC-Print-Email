@@ -4,7 +4,7 @@ Tags: print, email, sharing, accessibility, privacy
 Requires at least: 6.0
 Requires PHP: 7.4
 Tested up to: 7.2
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -132,6 +132,11 @@ Open Print / Save as PDF from a public article to print or download it. The HTML
 5. Plugin settings page live preview and shortcode
 
 == Changelog ==
+
+= 1.3.1 =
+
+* Fixed toolbar styling and Email menu behavior on sites serving outdated plugin assets from cache.
+* Replaced the Email menu triangle with a chevron that changes direction when the menu opens.
 
 = 1.3.0 =
 
