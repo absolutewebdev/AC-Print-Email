@@ -130,8 +130,10 @@ Use Toolbar borders in the plugin settings to show or hide the borders around th
 1. Toolbar displayed on a post
 2. Email dropdown menu
 3. Clean print output
-4. Plugin settings page
-5. Plugin settings page live preview and shortcode
+4. TXT output
+5. HTML output
+6. Dashboard Top
+7. Dashboard Bottom
 
 == Changelog ==
 
